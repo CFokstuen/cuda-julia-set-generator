@@ -46,7 +46,7 @@
  *          - Convert iteration count to color
  *          - Store result using pitched memory for optimal access
  */
-__global__ void julia_compute_kernel(rgb_pixel_t *pixels,
+__global__ void compute_kernel(rgb_pixel_t *pixels,
                                    int width, int height,
                                    size_t pitch,
                                    double x0, double y0);
@@ -63,7 +63,7 @@ __global__ void julia_compute_kernel(rgb_pixel_t *pixels,
  * @details This is the GPU version of the GroundColorMix function from
  *          the original julia.c file, adapted for CUDA device execution.
  */
-__device__ void ground_color_mix_device(double *color, double x,
+__device__ void groundColorMix_device(double *color, double x,
                                        double min, double max);
 
 /**
@@ -80,7 +80,7 @@ __device__ void ground_color_mix_device(double *color, double x,
  *          - Scale by resolution for zoom control
  *          - Add view center coordinates
  */
-__device__ void pixel_to_complex_coords(int pixel_x, int pixel_y,
+__device__ void transform_pixel_coords(int pixel_x, int pixel_y,
                                        int width, int height,
                                        double *real_part, double *imag_part);
 
@@ -98,7 +98,7 @@ __device__ void pixel_to_complex_coords(int pixel_x, int pixel_y,
  *          z_{n+1} = z_n^2 + c
  *          Continue until |z_n| > MAX_BOUND or iterations exceed MAX_ITER
  */
-__device__ int compute_julia_iterations(double real_start, double imag_start,
+__device__ int julia_escape_time(double real_start, double imag_start,
                                        double c_real, double c_imag);
 
 /**
@@ -110,7 +110,7 @@ __device__ int compute_julia_iterations(double real_start, double imag_start,
  * @details Implements the color calculation from julia.c:
  *          x_col = COLOUR_MAX - ((iterations/max_iterations) * GRADIENT_COLOUR_MAX)
  */
-__device__ double iterations_to_color_gradient(int iterations, int max_iterations);
+__device__ double gradient_mapping(int iterations, int max_iterations);
 
 /* === Advanced Kernel Variants (Optional Optimizations) === */
 
@@ -126,7 +126,7 @@ __device__ double iterations_to_color_gradient(int iterations, int max_iteration
  * @details Uses shared memory to optimize memory access patterns within
  *          thread blocks, reducing global memory bandwidth requirements.
  */
-__global__ void julia_compute_kernel_shared(rgb_pixel_t *pixels,
+__global__ void compute_kernel_shared(rgb_pixel_t *pixels,
                                            int width, int height,
                                            size_t pitch,
                                            double x0, double y0);
@@ -144,7 +144,7 @@ __global__ void julia_compute_kernel_shared(rgb_pixel_t *pixels,
  * @details Provides higher precision computation for detailed zoom levels
  *          or when exploring fine fractal structures.
  */
-__global__ void julia_compute_kernel_high_precision(rgb_pixel_t *pixels,
+__global__ void compute_kernel_high_precision(rgb_pixel_t *pixels,
                                                    int width, int height,
                                                    size_t pitch,
                                                    double x0, double y0,
@@ -180,7 +180,7 @@ julia_error_t launch_julia_kernel(rgb_pixel_t *pixels,
  * @brief Synchronize GPU and check for kernel execution errors
  * @return JULIA_SUCCESS if no errors, error code otherwise
  */
-julia_error_t synchronize_and_check_kernel(void);
+julia_error_t synchronise_kernel(void);
 
 /* === Device Constants and Inline Functions === */
 
@@ -205,7 +205,7 @@ __device__ static inline double complex_magnitude_squared(double real, double im
  * @param value Input color value
  * @return Clamped value between 0 and 255
  */
-__device__ static inline uint8_t clamp_color_value(double value)
+__device__ static inline uint8_t clamp_colour_value(double value)
 {
     if (value < 0.0) return 0;
     if (value > 255.0) return 255;

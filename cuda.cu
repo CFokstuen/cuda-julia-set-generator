@@ -253,7 +253,7 @@ int main(int argc, char **argv)
     }
 
     /* Wait for kernel completion and check for errors */
-    result = synchronize_and_check_kernel();
+    result = synchronise_kernel();
     if (result != JULIA_SUCCESS) {
         fprintf(stderr, "Kernel execution failed: %s\n",
                 julia_error_string(result));
