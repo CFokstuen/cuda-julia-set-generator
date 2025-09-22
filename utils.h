@@ -1,12 +1,16 @@
 /**
- * @file julia_utils.h
- * @author [Your Name]
- * @brief Core definitions and utility functions for Julia set CUDA implementation
- * @details Contains parameter structures, constants from original julia.c,
- *          and function prototypes for validation and helper functions.
+ * @file    utils.h
+ * @author  Carl Fokstuen (220124191)
+ * @course  COSC530 - Parallel and Distributed Computing
+ * @assign  Assessment 4 - Julia Sets in CUDA
+ * @date    August 22, 2024
  *
- *          To compile: make
- *          To run: ./julia_cuda <width> <height> [x0] [y0] [output.bmp]
+ * @brief   The program's core definitions and utility functions for the Julia
+ *          set computations.
+ * @details This header file provides the interface for the Julia set fractal
+ *          generation, which includes parameter structures, mathematical
+ *          constants from the provided julia.c file, CUDA config parameters,
+ *          and function prototypes for both validation and computation.
  */
 
 #ifndef UTILS_H
@@ -21,190 +25,313 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 
-/* Julia set parameters from original julia.c */
-#define DEFAULT_RESOLUTION 1000.0       /* Zoom level */
-#define DEFAULT_XCENTER 0.0             /* View center X coordinate */
-#define DEFAULT_YCENTER 0.0             /* View center Y coordinate */
-#define DEFAULT_MAX_ITER 1000           /* Maximum iterations */
-#define DEFAULT_MAX_BOUND 10.0          /* Escape radius */
-#define DEFAULT_X0 0.285                /* Julia constant real part */
-#define DEFAULT_Y0 0.01                 /* Julia constant imaginary part */
-
-/* Color parameters from original julia.c */
-#define COLOUR_DEPTH 255                /* Maximum RGB value */
-#define COLOUR_MAX 240.0                /* Color gradient maximum */
-#define GRADIENT_COLOUR_MAX 230.0       /* Gradient color maximum */
-
-/* File handling */
-#define DEFAULT_FILENAME "julia_fractal.bmp"
-#define MAX_FILENAME_LENGTH 256
-
-/* CUDA configuration */
-#define BLOCK_SIZE 16                   /* CUDA block dimension (16x16) */
-#define MAX_BLOCKS_PER_DIM 65535        /* CUDA grid limit */
-
-/* Parameter validation limits */
-#define MIN_DIMENSION 64                /* Minimum image dimension */
-#define MAX_DIMENSION 8192              /* Maximum image dimension */
-#define MIN_ITERATIONS 50               /* Minimum iteration count */
-#define MAX_ITERATIONS 5000             /* Maximum iteration count */
-#define MIN_BOUND 2.0                   /* Minimum escape radius */
-#define MAX_BOUND 100.0                 /* Maximum escape radius */
-
-/* Mathematical constants */
-#define JULIA_PI 3.14159265358979323846
+/* =====================================================================
+ * CONSTANTS FROM THE JULIA.C FILE
+ * =====================================================================
+ */
 
 /**
- * @brief Julia set computation parameters
- *
- * This structure holds all parameters needed for Julia set generation,
- * supporting arbitrary image dimensions as required by assignment.
+ * Fractal zoom level and the coordinate scaling factor.
+ */
+#define DEFAULT_RESOLUTION 1000.0
+
+/**
+ *  The default view, center X coordinate, in the complex plane.
+ */
+#define DEFAULT_XCENTER 0.0
+
+/**
+ * The default view, center Y coordinate, in the complex plane.
+ */
+#define DEFAULT_YCENTER 0.0
+
+/**
+ * The maximum iteration count for the escape time.
+ */
+#define DEFAULT_MAX_ITER 1000
+
+/**
+ * The escape radius threshold for the divergence detection.
+ */
+#define DEFAULT_MAX_BOUND 10.0
+
+/**
+ * The Julia set's constant for the real component.
+ */
+#define DEFAULT_X0 0.285
+
+/**
+ * The Julia set's constant for the imaginary component.
+ */
+#define DEFAULT_Y0 0.01
+
+/* =====================================================================
+ * COLOUR SYSTEM CONSTANTS
+ * =====================================================================
+ */
+
+/**
+ * The maximum RGB colour component value for 8-bit.
+ */
+#define COLOUR_DEPTH 255
+
+/**
+ * The colour gradient's maximum position on the HSV colour wheel.
+ */
+#define COLOUR_MAX 240.0
+
+/**
+ * The color gradient's range for escape time mapping.
+ */
+#define GRADIENT_COLOUR_MAX 230.0
+
+/* =====================================================================
+ * FILE SYSTEM CONFIGURATION
+ * =====================================================================
+ */
+
+// The output's filename for generated fractal images.
+#define DEFAULT_FILENAME "julia_fractal.bmp"
+
+/**
+ * The maximum length for filename outputs.
+ */
+#define MAX_FILENAME_LENGTH 256
+
+/* =====================================================================
+ * CUDA GPU CONFIGURATION PARAMETERS
+ * =====================================================================
+ */
+
+/**
+ * CUDA's thread block dimension which creates 16×16 = 256 thread blocks.
+ */
+#define BLOCK_SIZE 16
+
+/**
+ * Maximum CUDA grid dimensions for compatibility with older GPUs.
+ */
+#define MAX_BLOCKS_PER_DIM 65535
+
+/* =====================================================================
+ * PARAMETER VALIDATION CONSTRAINTS
+ * =====================================================================
+ */
+
+/**
+ * A minimum image dimension for any  meaningful fractal visualisations.
+ */
+#define MIN_DIMENSION 64
+
+/**
+ * A maximum image dimension which is limited by GPU memory and performance.
+ */
+#define MAX_DIMENSION 8192
+
+/**
+ * A minimum iteration count for basic colour gradient resolutions.
+ */
+#define MIN_ITERATIONS 50
+
+/**
+ * The maximum iteration count.
+ */
+#define MAX_ITERATIONS 5000
+
+/**
+ * The minimum escape radius.
+ */
+#define MIN_BOUND 2.0
+
+/**
+ * The maximum escape radius.
+ */
+#define MAX_BOUND 100.0
+
+/* =====================================================================
+ * MATHEMATICAL CONSTANTS
+ * =====================================================================
+ */
+
+/**
+ * @brief High-precision PI constant for mathematical computations
+ * @details Used in coordinate transformations and trigonometric functions
+ *          where standard library constants may not be available or sufficiently precise.
+ */
+#define JULIA_PI 3.14159265358979323846
+
+/* =====================================================================
+ * DATA STRUCTURES
+ * =====================================================================
+ */
+
+/**
+ * The Julia set computation parameter structure
  */
 typedef struct {
-    /* Image dimensions (user-specified) */
-    int width;                          /* Image width in pixels */
-    int height;                         /* Image height in pixels */
 
-    /* Julia set parameters */
-    double x0, y0;                      /* Julia constant c = x0 + iy0 */
+    /**
+     * The image's width in pixels.
+     */
+    int width;
+    /**
+     * The image's height in pixels.
+     */
+    int height;
 
-    /* View parameters */
-    double xcenter, ycenter;            /* View center coordinates */
-    double resolution;                  /* Zoom level (higher = more zoomed) */
+    /**
+     * The real (real) component of the Julia constant.
+     */
+    double x0;
+    /**
+     * The imaginary (imag) component of Julia constant.
+     */
+    double y0;
 
-    /* Iteration parameters */
-    int max_iter;                       /* Maximum iterations before escape */
-    double max_bound;                   /* Escape radius threshold */
+    /**
+     * Views the center `X` coordinate within the complex plane.
+     */
+    double xcenter;
+    /**
+     * Views the center `Y` coordinate within the complex plane.
+     */
+    double ycenter;
+    /**
+     * The zoom level and coordinate scaling factor.
+     */
+    double resolution;
 
-    /* Output configuration */
-    char filename[MAX_FILENAME_LENGTH]; /* Output BMP filename */
+    int max_iter;
+    /**
+     * The maximum iterations before declaring a convergence.
+     */
+    double max_bound;
+
+    /**
+     * Outputs the bitmap (BMP) filename with a path.
+     */
+    char filename[MAX_FILENAME_LENGTH];
 } julia_params_t;
 
 /**
- * @brief Error codes for Julia set operations
+ * An error code system for the Julia set.
  */
 typedef enum {
-    JULIA_SUCCESS = 0,                  /* Operation successful */
-    JULIA_ERROR_INVALID_PARAMS = 1,    /* Invalid input parameters */
-    JULIA_ERROR_MEMORY_ALLOC = 2,      /* Memory allocation failed */
-    JULIA_ERROR_CUDA_ERROR = 3,        /* CUDA operation failed */
-    JULIA_ERROR_FILE_IO = 4,           /* File I/O error */
-    JULIA_ERROR_GPU_INSUFFICIENT = 5    /* Insufficient GPU resources */
+    /**
+     * The operation has sucessfully completed without errors.
+     */
+    JULIA_SUCCESS = 0,
+    /**
+     * If invalid input parameters are detected during validation.
+     */
+    JULIA_ERROR_INVALID_PARAMS = 1,
+    /**
+     * If memory allocation fails (host/device).
+     */
+    JULIA_ERROR_MEMORY_ALLOC = 2,
+    /**
+     * If CUDA operation fails (driver/hardware/API errors).
+     */
+    JULIA_ERROR_CUDA_ERROR = 3,
+    /**
+     * If file I/O operation fails (read/write/permissions).
+     */
+    JULIA_ERROR_FILE_IO = 4,
+    /**
+     * If insufficient GPU resources for the requested operation.
+     */
+    JULIA_ERROR_GPU_INSUFFICIENT = 5
 } julia_error_t;
 
-/* === Parameter Handling Functions === */
+/* =====================================================================
+ * PARAMETER MANAGEMENT FUNCTION PROTOTYPES
+ * =====================================================================
+ */
 
 /**
- * @brief Initialize parameter structure with default values
- * @param params Pointer to parameter structure to initialize
+ * Initialises the parameter's structure with validated defaults.
  */
 void init_default_parameters(julia_params_t *params);
 
 /**
- * @brief Validate all input parameters for correctness
- * @param params Pointer to parameter structure to validate
- * @return JULIA_SUCCESS if valid, error code otherwise
+ * Validates parameters with mathematical constraints.
  */
 julia_error_t validate_parameters(const julia_params_t *params);
 
 /**
- * @brief Print parameter values for user verification
- * @param params Pointer to parameter structure to display
+ * Displays a formatted parameter summary to the user.
  */
 void print_parameters(const julia_params_t *params);
 
 /**
- * @brief Parse command line arguments into parameter structure
- * @param argc Number of command line arguments
- * @param argv Array of command line argument strings
- * @param params Pointer to parameter structure to populate
- * @return JULIA_SUCCESS if parsed successfully, error code otherwise
+ * Parses command line arguments.
  */
 julia_error_t parse_command_line(int argc, char **argv, julia_params_t *params);
 
-/**
- * @brief Display usage information to user
- * @param program_name Name of the executable (argv[0])
+
+/* =====================================================================
+ * CUDA UTILITY FUNCTION PROTOTYPES
+ * =====================================================================
  */
-void print_usage(const char *program_name);
-
-/* === CUDA Utility Functions === */
 
 /**
- * @brief Check CUDA device availability and capabilities
- * @return JULIA_SUCCESS if suitable device found, error code otherwise
+ * A CUDA device validation.
  */
 julia_error_t check_cuda_device(void);
 
 /**
- * @brief Calculate optimal CUDA grid dimensions for image size
- * @param width Image width in pixels
- * @param height Image height in pixels
- * @param grid_x Pointer to store calculated grid X dimension
- * @param grid_y Pointer to store calculated grid Y dimension
- * @return JULIA_SUCCESS if calculations successful, error code otherwise
+ * Calculates the CUDA grid configuration.
  */
 julia_error_t calculate_grid_dimensions(int width, int height,
                                        int *grid_x, int *grid_y);
 
 /**
- * @brief Estimate GPU memory requirements for given image size
- * @param width Image width in pixels
- * @param height Image height in pixels
- * @return Estimated memory requirement in bytes
+ * Estimates the GPUs memory requirements
  */
 size_t estimate_gpu_memory_usage(int width, int height);
 
 /**
- * @brief Print CUDA device information for diagnostics
+ * Displays CUDA device information.
  */
 void print_cuda_device_info(void);
 
-/* === Color and Mathematical Utilities === */
-
-/**
- * @brief Original color mixing function from julia.c (host version)
- * @param color Output RGB color array (3 elements)
- * @param x Color gradient position (0-360)
- * @param min Minimum RGB value
- * @param max Maximum RGB value
- *
- * Note: This is the CPU version. CUDA device version is in julia_kernel.cu
+/* =====================================================================
+ * COLOR AND MATHEMATICAL UTILITY PROTOTYPES
+ * =====================================================================
  */
-void ground_color_mix_host(double *color, double x, double min, double max);
+
+ /**
+  * HSV-style colour gradient computations.
+  */
+ void ground_color_mix_host(double *color, double x, double min, double max);
 
 /**
- * @brief Convert iteration count to color gradient value
- * @param iterations Number of iterations before escape
- * @param max_iterations Maximum possible iterations
- * @return Color gradient value for use with ground_color_mix
+ * Converts the escape iteration count to a colour gradient position
  */
 double iterations_to_color_value(int iterations, int max_iterations);
 
-/* === Memory Management Helpers === */
+/* =====================================================================
+ * MEMORY MANAGEMENT AND ERROR HANDLING PROTOTYPES
+ * =====================================================================
+ */
 
 /**
- * @brief Safely allocate host memory with error checking
- * @param size Number of bytes to allocate
- * @param description Description for error messages
- * @return Pointer to allocated memory, or NULL on failure
+ * Memory allocation with error logging.
  */
 void* safe_malloc(size_t size, const char *description);
 
 /**
- * @brief Convert Julia error code to human-readable string
- * @param error Error code to convert
- * @return Pointer to error description string
+ * This converts Julia error codes to strings.
  */
 const char* julia_error_string(julia_error_t error);
 
-/* === Inline Helper Functions === */
+/* =====================================================================
+ * OPTIMISED INLINE UTILITY FUNCTIONS
+ * =====================================================================
+ */
 
 /**
- * @brief Check if image dimensions are within CUDA grid limits
- * @param width Image width
- * @param height Image height
- * @return 1 if within limits, 0 otherwise
+ * Validation relating to image dimensions against the CUDA grid constraints.
  */
 static inline int dimensions_within_cuda_limits(int width, int height)
 {
@@ -214,10 +341,7 @@ static inline int dimensions_within_cuda_limits(int width, int height)
 }
 
 /**
- * @brief Calculate total number of pixels for memory calculations
- * @param width Image width
- * @param height Image height
- * @return Total pixel count
+ * The calculation of total pixel counts.
  */
 static inline size_t calculate_pixel_count(int width, int height)
 {

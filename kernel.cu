@@ -3,17 +3,14 @@
  * @author  Carl Fokstuen (220124191)
  * @course  COSC530 - Parallel and Distributed Computing
  * @assign  Assessment 4 - Julia Sets in CUDA
- * @date    22 August 2024
+ * @date    August 22, 2024
  *
- * @brief    This file is the CUDA kernel implementation of the Julia set
- *           computation for GPUs.
+ * @brief   The CUDA kernel implementation for the Julia set fractal computation
+ * @details This file implements the Julia set algorithm which has been adapted
+ *          from the supplied julia.c file (see reference below).
  *
- * @details  Attribution: This file implements the Julia set algorithm from the
- *           supplied julia.c file
- *           (
- *           http://turing.une.edu.au/~cosc330/assignments/assignment_04/julia.c
- *           )
- *           using GPU acceleration with shared memory.
+ * @attribution Based on julia.c reference implementation from:
+ *              http://turing.une.edu.au/../../../julia.c
  */
 
 #include "kernel.h"
@@ -22,93 +19,99 @@
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
 
+#ifndef min
+// A simple minimum macro for integer comparison
+#define min(a,b) ((a) < (b) ? (a) : (b))
+#endif
+
 /* =====================================================================
  * DEVICE UTILITY FUNCTIONS
  * =====================================================================
  */
 
 /**
- * The device version of the GroundColorMix function
- * From the julia.c file and adapted for CUDA device
- * Computes the color gradiant
- * colour is the output vector
- * x is the gradiant (between 0 and 360)
- * min and max are variations of the RGB channels
+ * A device function for computing RGB colour values from the HSV-style gradient
+ * Adaption from the julia.c GroundColorMix function for GPU execution.
  */
 __device__ void groundColorMix_device(double *color, double x,
                                        double min, double max)
 {
-    /* julia.c GroundColorMix function */
+    //Julia.c GroundColorMix function - creates sHSV-style color wheel
     double pos_slope = (max - min) / 60.0;
     double neg_slope = (min - max) / 60.0;
 
+    // Color wheel segments, where each 60 degrees covers one color transition
     if (x < 60.0) {
-        color[0] = max;                   // Red
-        color[1] = pos_slope * x + min;   // Green
-        color[2] = min;                   // Blue
+        color[0] = max;                   // Red - maximum
+        color[1] = pos_slope * x + min;   // Green - increasing
+        color[2] = min;                   // Blue - minimum
     }
     else if (x < 120.0) {
-        color[0] = neg_slope * x + 2.0 * max + min;
-        color[1] = max;
-        color[2] = min;
+        color[0] = neg_slope * x + 2.0 * max + min;  // Red - decreasing
+        color[1] = max;                              // Green - maximum
+        color[2] = min;                              // Blue - minimum
     }
     else if (x < 180.0) {
-        color[0] = min;
-        color[1] = max;
-        color[2] = pos_slope * x - 2.0 * max + min;
+        color[0] = min;                              // Red - minimum
+        color[1] = max;                              // Green - maximum
+        color[2] = pos_slope * x - 2.0 * max + min;  // Blue - increasing
     }
     else if (x < 240.0) {
-        color[0] = min;
-        color[1] = neg_slope * x + 4.0 * max + min;
-        color[2] = max;
+        color[0] = min;                              // Red - minimum
+        color[1] = neg_slope * x + 4.0 * max + min;  // Green - decreasing
+        color[2] = max;                              // Blue - maximum
     }
     else if (x < 300.0) {
-        color[0] = pos_slope * x - 4.0 * max + min;
-        color[1] = min;
-        color[2] = max;
+        color[0] = pos_slope * x - 4.0 * max + min;  // Red - increasing
+        color[1] = min;                              // Green - minimum
+        color[2] = max;                              // Blue - maximum
     }
     else {
-        color[0] = max;
-        color[1] = min;
-        color[2] = neg_slope * x + 6.0 * max;
+        color[0] = max;                              // Red - maximum
+        color[1] = min;                              // Green - minimum
+        color[2] = neg_slope * x + 6.0 * max;        // Blue - decreasing
     }
 }
 
 /**
- * Here we map pixel coordinates to the complex plane, the implementation of
- * which is based on julia.c's coordinate mapping logic
+ * This transforms pixel coordinates into complex plane coordinates, and maps
+ * any discrete pixel positions into a continuous complex number space for the
+ * Julia set computation.
  */
 __device__ void transform_pixel_coords(int pixel_x, int pixel_y,
                                        int width, int height,
                                        double *real_comp, double *imag_comp)
 {
-    // Coordinate mapping logic
+    // Calculates the coordinate offsets in order to center the complex plane
     int xoffset = -(width - 1) / 2;
     int yoffset = (height - 1) / 2;
 
-    // Maps to complex planes using the same formula as the julia.c file
+    // Maps pixel coordinates to the complex plane utilising julia.c formular
     *real_comp = DEFAULT_XCENTER + (xoffset + pixel_x) / DEFAULT_RESOLUTION;
     *imag_comp = DEFAULT_YCENTER + (yoffset - pixel_y) / DEFAULT_RESOLUTION;
 }
 
-//  Computes the Julia set's iterations
+/**
+ * Computes the escape time for a point within the Julia set, and implements the
+ * core Julia set iteration algorithm: z = z² + c, and counts iterations until
+ * |z| exceeds the threshold or maximum iterations are reached.
+ */
 __device__ int julia_escape_time(double real_start, double imag_start,
                                        double c_real, double c_imag)
 {
-    // 'Julia stuff' algorithm adapted from julia.c
+    // Julia set iteration variables - from julia.c
     double a = 0.0;
     double b = 0.0;
-    double aold = real_start;    // Starts at the pixel's coordinate (not at 0)
-    double bold = imag_start;    // Starts at the pixel's coordinate (not at 0)
-    double zmagsqr = 0.0;
+    double aold = real_start;    // Starts at the pixel coordinate - not origin
+    double bold = imag_start;    // Starts at the pixel coordinate - not origin
+    double zmagsqr = 0.0;        // |z|² for efficiency
     int iter = 0;
 
-    // The main Julia iteration loop is derived from julia.c
+    // The main Julia set iteration loop
     while (iter < DEFAULT_MAX_ITER &&
            zmagsqr <= DEFAULT_MAX_BOUND * DEFAULT_MAX_BOUND) {
         ++iter;
 
-        // from julia.c
         a = (aold * aold) - (bold * bold) + c_real;
         b = 2.0 * aold * bold + c_imag;
 
@@ -121,13 +124,15 @@ __device__ int julia_escape_time(double real_start, double imag_start,
     return iter;
 }
 
-// This converts the iteration count to the colour value
-__device__ double gradient_mapping(int iterations,
-											int max_iterations)
+/**
+ * Maps counted iterations to its colour gradient position, and converts the raw
+ * iteration count to a colour wheel position for smoother visual gradients.
+ */
+__device__ double gradient_mapping(int iterations, int max_iterations)
 {
-    // Colour calculation
+    // Maps the iteration count in order to colour the gradient
     return COLOUR_MAX - (((double)iterations / (double)max_iterations) *
-						GRADIENT_COLOUR_MAX);
+                        GRADIENT_COLOUR_MAX);
 }
 
 /* =====================================================================
@@ -136,121 +141,117 @@ __device__ double gradient_mapping(int iterations,
  */
 
 /**
- * Main CUDA kernel for Julia's computation which is CUDA-specific with
- * shared memory
+ * The grid/stride loop Julia set computation kernel, where each thread
+ * processes multiple pixels by utilising the grid-stride pattern for optimal
+ * GPU utilisation.
  */
-__global__ void compute_kernel(rgb_pixel_t *pixels,
-                                   int width, int height,
-                                   size_t pitch,
-                                   double x0, double y0)
+__global__ void compute_kernel_stride(rgb_pixel_t *pixels,
+                                     int width, int height,
+                                     size_t pitch,
+                                     double x0, double y0)
 {
-    // Shared memory
-    __shared__ rgb_pixel_t shared_pixels[THREADS_PER_BLOCK_Y]
-									[THREADS_PER_BLOCK_X];
+    // Calculates the unique thread index across the entire grid
+    int thread_id = blockIdx.x * blockDim.x + threadIdx.x;
+    int total_threads = gridDim.x * blockDim.x;
 
-    // This calculates the global thread position
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    // A grid/stride loop where each thread processes multiple pixels
+    // This pattern ensures for optimal GPU utilisation for any image size
+    for (int pixel_idx = thread_id; pixel_idx < width * height; pixel_idx
+                                                      += total_threads) {
+        // Converts a linear pixel index to 2D coords
+        int col = pixel_idx % width;
+        int row = pixel_idx / width;
 
-    // Local thread indices for memory
-    int local_x = threadIdx.x;
-    int local_y = threadIdx.y;
+        // Transforms the pixel coordinates into a complex plane
+        double real_comp, imag_comp;
+        transform_pixel_coords(col, row, width, height, &real_comp, &imag_comp);
 
-    // Bounds checking
-    if (col >= width || row >= height) {
-        return;
-    }
+        // Computes the Julia set escape time for this point
+        int iterations = julia_escape_time(real_comp, imag_comp, x0, y0);
 
-    // Maps the pixel coordinates to the complex plane
-    double real_comp, imag_comp;
-    transform_pixel_coords(col, row, width, height, &real_comp, &imag_comp);
+        // Maps the iteration count to the colour gradient position
+        double x_col = gradient_mapping(iterations, DEFAULT_MAX_ITER);
 
-    // Computes Julia set iterations
-    int iterations = julia_escape_time(real_comp, imag_comp, x0, y0);
+        // Generates RGB colour values from gradient positions
+        double color[3];
+        groundColorMix_device(color, x_col, 1.0, COLOUR_DEPTH);
 
-    // Generates colour based on the iteration count
-    double x_col = gradient_mapping(iterations, DEFAULT_MAX_ITER);
-
-    double color[3];
-    groundColorMix_device(color, x_col, 1.0, COLOUR_DEPTH);
-
-    // Stores the result in shared memory
-    shared_pixels[local_y][local_x].red = clamp_colour_value(color[0]);
-    shared_pixels[local_y][local_x].green = clamp_colour_value(color[1]);
-    shared_pixels[local_y][local_x].blue = clamp_colour_value(color[2]);
-    shared_pixels[local_y][local_x].alpha = 0;
-
-    // Synchronises threads within the block prior to writing to global memory
-    __syncthreads();
-
-    // Writes from shared memory to global memory
-    if (thread_in_bounds(col, row, width, height)) {
+        // Stores computed pixels within global memory using a pitched layout
         size_t global_index = row * pitch + col;
-        pixels[global_index] = shared_pixels[local_y][local_x];
+        pixels[global_index].red = clamp_colour_value(color[0]);
+        pixels[global_index].green = clamp_colour_value(color[1]);
+        pixels[global_index].blue = clamp_colour_value(color[2]);
+        pixels[global_index].alpha = 0;
     }
 }
 
-// The kernel uses shared memory
-__global__ void compute_kernel_shared(rgb_pixel_t *pixels,
-                                           int width, int height,
-                                           size_t pitch,
-                                           double x0, double y0)
+/**
+ * A grid/stride loop for the Julia set kernel that stores frequently accessed
+ * constants in shared memory to reduce any global memory access overheads.
+ */
+__global__ void compute_kernel_shared_stride(rgb_pixel_t *pixels,
+                                            int width, int height,
+                                            size_t pitch,
+                                            double x0, double y0)
 {
-    // Extends shared memory usage to improve the utilisation of the cache
-    __shared__ rgb_pixel_t tile[THREADS_PER_BLOCK_Y + 2][THREADS_PER_BLOCK_X + 2];
-    __shared__ double shared_constants[4];  // x0, y0, width, height
+    // Shared memory for caching any frequently accessed constants
+    __shared__ double shared_constants[4];
 
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
-    int local_x = threadIdx.x;
-    int local_y = threadIdx.y;
-
-    // Loads the constants to shared memory - once per block
+    // Loads the constants to shared memory once per block for the first thread
     if (threadIdx.x == 0 && threadIdx.y == 0) {
         shared_constants[0] = x0;
         shared_constants[1] = y0;
         shared_constants[2] = (double)width;
         shared_constants[3] = (double)height;
     }
+
+    // Synchronises to ensure for all threads to see the loaded constants
     __syncthreads();
 
-    if (!thread_in_bounds(col, row, width, height)) {
-        return;
-    }
+    // Calculates the thread's index for a 1D grid launch with 2D blocks
+    int thread_id = blockIdx.x * (blockDim.x * blockDim.y) +
+                    (threadIdx.y * blockDim.x + threadIdx.x);
+    int total_threads = gridDim.x * blockDim.x * blockDim.y;
 
-    // Uses shared constants
+    // Loads the constants from the shared memory instead of any parameters
     double s_x0 = shared_constants[0];
     double s_y0 = shared_constants[1];
 
-    // Computes the Julia set
-    double real_comp, imag_comp;
-    transform_pixel_coords(col, row, width, height, &real_comp, &imag_comp);
+    // A grid/stride loop with shared memory
+    for (int pixel_idx = thread_id; pixel_idx < width * height; pixel_idx
+                                                      += total_threads) {
+        // Converts the linear index to 2D coords
+        int col = pixel_idx % width;
+        int row = pixel_idx / width;
 
-    int iterations = julia_escape_time(real_comp, imag_comp, s_x0, s_y0);
-    double x_col = gradient_mapping(iterations, DEFAULT_MAX_ITER);
+        // Computes the Julia set utilising shared memory
+        double real_comp, imag_comp;
+        transform_pixel_coords(col, row, width, height, &real_comp, &imag_comp);
 
-    double color[3];
-    groundColorMix_device(color, x_col, 1.0, COLOUR_DEPTH);
+        int iterations = julia_escape_time(real_comp, imag_comp, s_x0, s_y0);
+        double x_col = gradient_mapping(iterations, DEFAULT_MAX_ITER);
 
-    // Stores within tile
-    tile[local_y + 1][local_x + 1].red = clamp_colour_value(color[0]);
-    tile[local_y + 1][local_x + 1].green = clamp_colour_value(color[1]);
-    tile[local_y + 1][local_x + 1].blue = clamp_colour_value(color[2]);
-    tile[local_y + 1][local_x + 1].alpha = 0;
+        // Generates the colour and stores the result
+        double color[3];
+        groundColorMix_device(color, x_col, 1.0, COLOUR_DEPTH);
 
-    __syncthreads();
-
-    // Writes to global memory
-    size_t global_index = row * pitch + col;
-    pixels[global_index] = tile[local_y + 1][local_x + 1];
+        size_t global_index = row * pitch + col;
+        pixels[global_index].red = clamp_colour_value(color[0]);
+        pixels[global_index].green = clamp_colour_value(color[1]);
+        pixels[global_index].blue = clamp_colour_value(color[2]);
+        pixels[global_index].alpha = 0;
+    }
 }
 
 /* =====================================================================
- * KERNEL LAUNCH FUNCTIONS
+ * KERNEL LAUNCH
  * =====================================================================
  */
 
-// Calculates an optimal CUDA launch config.
+/**
+ * Calculates the optimal CUDA launch configuration for given image dimensions,
+ *  and the determines the best grid and block sizes while within CUDAs limits.
+ */
 julia_error_t calculate_launch_config(int width, int height,
                                      dim3 *grid, dim3 *block)
 {
@@ -258,19 +259,19 @@ julia_error_t calculate_launch_config(int width, int height,
         return JULIA_ERROR_INVALID_PARAMS;
     }
 
-    // Sets the block dimensions
+    // Sets the block dimensions to the optimal values
     block->x = THREADS_PER_BLOCK_X;
     block->y = THREADS_PER_BLOCK_Y;
     block->z = 1;
 
-    // Calculates for grid dimensions to cover the completed image
+    // Calculates the grid's dimensions to cover the entire image
     grid->x = (width + THREADS_PER_BLOCK_X - 1) / THREADS_PER_BLOCK_X;
     grid->y = (height + THREADS_PER_BLOCK_Y - 1) / THREADS_PER_BLOCK_Y;
     grid->z = 1;
 
-    // Checks for any CUDA limits
+    // Validates against any CUDA hardware limits
     if (grid->x > MAX_BLOCKS_PER_DIM || grid->y > MAX_BLOCKS_PER_DIM) {
-        fprintf(stderr, "The grid's dimensions (%d, %d) exceeds CUDA limits\n",
+        fprintf(stderr, "Grid dimensions (%d, %d) exceed CUDA limits\n",
                 grid->x, grid->y);
         return JULIA_ERROR_INVALID_PARAMS;
     }
@@ -278,7 +279,11 @@ julia_error_t calculate_launch_config(int width, int height,
     return JULIA_SUCCESS;
 }
 
-// Launches the Julia set kernel with error checking
+/**
+ * Launches the Julia set's kernel with the optimal GPU config, and selects for
+ * the appropriate kernel variant based on any compilation flags and GPU
+ * properties.
+ */
 julia_error_t launch_julia_kernel(rgb_pixel_t *pixels,
                                  const julia_params_t *params,
                                  size_t pitch,
@@ -288,34 +293,39 @@ julia_error_t launch_julia_kernel(rgb_pixel_t *pixels,
         return JULIA_ERROR_INVALID_PARAMS;
     }
 
-    // Calculate launch configuration
-    dim3 grid, block;
-    julia_error_t result = calculate_launch_config(params->width, params->height,
-                                                  &grid, &block);
-    if (result != JULIA_SUCCESS) {
-        return result;
-    }
+    // Uses a fixed block size which is optimised for the GPUs architecture
+    dim3 block(THREADS_PER_BLOCK_X, THREADS_PER_BLOCK_Y);
+
+    // Queries the GPUs properties to optimise the grid's size
+    int device;
+    cudaGetDevice(&device);
+    struct cudaDeviceProp prop;
+    cudaGetDeviceProperties(&prop, device);
+
+    // Calculates the best grid size based on the GPUs capabilities, and not
+    // the image's size. Grid/stride loops will handle image size effectively
+    int max_blocks = prop.multiProcessorCount * 8;
+    dim3 grid(min(max_blocks, (params->width * params->height + 255) / 256));
 
     // Converts the pitch from bytes to pixels
     size_t pitch_in_pixels = pitch / sizeof(rgb_pixel_t);
 
-    // Chooses the kernel based on the config.
 #if USE_SHARED_MEMORY
-    // Launches the shared memory kernel
-    compute_kernel_shared<<<grid, block, 0, stream>>>(
+    // Launches optimised shared memory kernel variants
+    compute_kernel_shared_stride<<<grid, block, 0, stream>>>(
         pixels, params->width, params->height, pitch_in_pixels,
         params->x0, params->y0);
 #else
-    // Launches the standard kernel
-    compute_kernel<<<grid, block, 0, stream>>>(
+    // Launchs the standard grid/stride kernel
+    compute_kernel_stride<<<grid, block, 0, stream>>>(
         pixels, params->width, params->height, pitch_in_pixels,
         params->x0, params->y0);
 #endif
 
-    // This checks for any kernel launch errors
+    // Checks for the kernel's launch errors
     cudaError_t cuda_error = cudaPeekAtLastError();
     if (cuda_error != cudaSuccess) {
-        fprintf(stderr, "The kernel's launch failed: %s\n",
+        fprintf(stderr, "Kernel launch failed: %s\n",
                 cudaGetErrorString(cuda_error));
         return JULIA_ERROR_CUDA_ERROR;
     }
@@ -323,21 +333,25 @@ julia_error_t launch_julia_kernel(rgb_pixel_t *pixels,
     return JULIA_SUCCESS;
 }
 
-// Synchronises the GPU and checks for any kernel execution errors present
+/**
+ * Synchronises for the GPUs execution and validates the kernel's completion
+ * status. This will blocks until all of the GPUs operations are complete and
+ * then checks for any execution errors.
+ */
 julia_error_t synchronise_kernel(void)
 {
-    // Awaits for the kernel's completion
+    // Blocks until all GPU operations are complete
     cudaError_t cuda_error = cudaDeviceSynchronize();
     if (cuda_error != cudaSuccess) {
-        fprintf(stderr, "The kernel's execution has failed: %s\n",
+        fprintf(stderr, "Kernel synchronization failed: %s\n",
                 cudaGetErrorString(cuda_error));
         return JULIA_ERROR_CUDA_ERROR;
     }
 
-    // Checks for any errors during the kernel's execution
+    // Checks for any errors that have occurred during the kernel's execution
     cuda_error = cudaPeekAtLastError();
     if (cuda_error != cudaSuccess) {
-        fprintf(stderr, "A kernel execution error has occured: %s\n",
+        fprintf(stderr, "Kernel execution error detected: %s\n",
                 cudaGetErrorString(cuda_error));
         return JULIA_ERROR_CUDA_ERROR;
     }
