@@ -1,0 +1,5 @@
+/build/
+/cmake-build-*/
+/images/
+/julia_fractal.bmp
+*.o

@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/COSC530_Assessment_4.iml" filepath="$PROJECT_DIR$/.idea/COSC530_Assessment_4.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/cuda-julia-set-generator.iml" filepath="$PROJECT_DIR$/.idea/cuda-julia-set-generator.iml" />
     </modules>
   </component>
 </project>

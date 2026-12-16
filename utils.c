@@ -1,8 +1,6 @@
 /**
  * @file    julia_utils.c
- * @author  Carl Fokstuen (220124191)
- * @course  COSC530 - Parallel and Distributed Computing
- * @assign  Assessment 4 - Julia Sets in CUDA
+ * @author  Carl Fokstuen
  * @date    August 22, 2024
  *
  * @brief   This file contains the utility functions for the Julia set.
@@ -194,7 +192,7 @@ julia_error_t validate_parameters(const julia_params_t *params)
  */
 
 /**
- * CUDA device validation and capability assessment.
+ * CUDA device validation and capability checks.
  */
 julia_error_t check_cuda_device(void)
 {

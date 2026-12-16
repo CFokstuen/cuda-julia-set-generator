@@ -1,8 +1,6 @@
 /**
  * @file    cuda.cu
- * @author  Carl Fokstuen (220124191)
- * @course  COSC530 - Parallel and Distributed Computing
- * @assign  Assessment 4 - Julia Sets in CUDA
+ * @author  Carl Fokstuen
  * @date    August 22, 2024
  *
  * @brief   The main program for the Julia set generation using CUDA
